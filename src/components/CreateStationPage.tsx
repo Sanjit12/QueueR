@@ -23,6 +23,44 @@ const DEFAULT_PROMPTS: Record<StationCategory, string> = {
   Office: 'Visitor name & appointment purpose',
 };
 
+const DEFAULT_COUNTERS: Record<StationCategory, string[]> = {
+  Clinic: ['Room 1'],
+  'Service Counter': ['Counter 1'],
+  Store: ['Desk 1'],
+  Salon: ['Chair 1'],
+  Office: ['Window 1'],
+};
+
+function NativeSwitch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+        checked ? 'bg-blue-700' : 'bg-slate-300'
+      }`}
+    >
+      <span
+        aria-hidden="true"
+        className={`h-6 w-6 rounded-full bg-white shadow-xs transition-transform duration-150 ${
+          checked ? 'translate-x-5' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  );
+}
+
 export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
   const [name, setName] = useState('');
   const [category, setCategory] = useState<StationCategory>('Clinic');
@@ -39,6 +77,10 @@ export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
     setCategory(nextCat);
     if (Object.values(DEFAULT_PROMPTS).includes(promptLabel)) {
       setPromptLabel(DEFAULT_PROMPTS[nextCat]);
+    }
+    const allDefaults = Object.values(DEFAULT_COUNTERS).flat().concat(['Counter 1']);
+    if (counters.length === 1 && allDefaults.includes(counters[0])) {
+      setCounters(DEFAULT_COUNTERS[nextCat]);
     }
   };
 
@@ -97,115 +139,114 @@ export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-6 px-6 py-4">
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => onNavigate('/')}
-              className="inline-flex min-h-[40px] items-center gap-2 text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 whitespace-nowrap"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              Back
-            </button>
-            <span aria-hidden="true" className="text-slate-300">/</span>
-            <span className="font-display text-lg font-bold text-slate-900 whitespace-nowrap">
-              QueueR
-            </span>
-          </div>
-          <span className="text-xs font-medium text-slate-500">Zero signup required</span>
+    <div className="min-h-screen bg-slate-50 pb-28 text-slate-900 md:pb-12">
+      {/* Compact Native Mobile App Top Bar (52px) */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/92 backdrop-blur-md pt-safe">
+        <div className="mx-auto flex h-[52px] max-w-3xl items-center justify-between gap-3 px-4 sm:px-6 md:h-16">
+          <button
+            type="button"
+            onClick={() => onNavigate('/')}
+            aria-label="Back to home"
+            className="touch-press inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-slate-700 hover:text-slate-900 whitespace-nowrap"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back
+          </button>
+          <span className="font-display text-base font-bold text-slate-900">New Queue Station</span>
+          <span className="w-14 text-right text-xs font-medium text-slate-400">Free</span>
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-6 py-10">
-        <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-slate-900">
-            Start a new queue station
+      <main className="mx-auto max-w-3xl px-4 pt-6 sm:px-6">
+        <div className="mb-5">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Set up your counter
           </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Configure your service desk in seconds. Your QR code and 4-digit join code are generated
-            immediately.
+          <p className="mt-1 text-sm text-slate-600">
+            Instant QR code and 4-digit join code—ready in seconds with zero login.
           </p>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          className="mt-8 space-y-6 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8"
-        >
-          {/* Station Name */}
-          <div>
-            <label htmlFor="station-name" className="block text-sm font-semibold text-slate-900">
-              Station or Business Name
-            </label>
-            <input
-              id="station-name"
-              type="text"
-              required
-              maxLength={80}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (error) setError(null);
-              }}
-              placeholder="e.g., Metro Dental Clinic — Reception"
-              className="mt-2 min-h-[46px] w-full rounded-lg border border-slate-300 bg-white px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:ring-2 focus:ring-blue-700/20 focus:outline-none"
-            />
-          </div>
+        <form id="create-station-form" onSubmit={handleSubmit} noValidate className="space-y-4">
+          {/* Card 1: Station Identity */}
+          <div className="space-y-5 rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
+            <div>
+              <label htmlFor="station-name" className="block text-sm font-semibold text-slate-900">
+                Station or Business Name
+              </label>
+              <input
+                id="station-name"
+                type="text"
+                required
+                maxLength={80}
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="e.g., Metro Dental Clinic"
+                className="mt-2 min-h-[48px] w-full rounded-xl border border-slate-300 bg-slate-50 px-4 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:bg-white focus:ring-4 focus:ring-blue-700/15 focus:outline-none sm:text-sm"
+              />
+            </div>
 
-          {/* Category Selector */}
-          <div>
-            <span className="block text-sm font-semibold text-slate-900">Station Type</span>
-            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Station Type">
-              {CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => handleCategoryChange(cat)}
-                  className={`min-h-[40px] rounded-lg border px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-                    category === cat
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
+            <div>
+              <span className="block text-sm font-semibold text-slate-900">Station Type</span>
+              <div
+                className="mt-2.5 flex gap-2 overflow-x-auto pb-1"
+                role="group"
+                aria-label="Station Type"
+              >
+                {CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => handleCategoryChange(cat)}
+                    className={`touch-press min-h-[42px] shrink-0 rounded-xl border px-4 text-sm font-semibold transition-colors whitespace-nowrap ${
+                      category === cat
+                        ? 'border-slate-900 bg-slate-900 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="prompt-label" className="block text-sm font-semibold text-slate-900">
+                Customer Verification Prompt
+              </label>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Shown on visitors&apos; phones so they can share details for desk verification.
+              </p>
+              <input
+                id="prompt-label"
+                type="text"
+                maxLength={100}
+                value={promptLabel}
+                onChange={(e) => setPromptLabel(e.target.value)}
+                className="mt-2 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-4 text-sm text-slate-900 focus:border-blue-700 focus:bg-white focus:outline-none"
+              />
             </div>
           </div>
 
-          {/* Customer Verification Prompt */}
-          <div>
-            <label htmlFor="prompt-label" className="block text-sm font-semibold text-slate-900">
-              Customer Verification Prompt
-            </label>
-            <p className="mt-0.5 text-xs text-slate-500">
-              What should visitors optionally share so your desk can verify them?
-            </p>
-            <input
-              id="prompt-label"
-              type="text"
-              maxLength={100}
-              value={promptLabel}
-              onChange={(e) => setPromptLabel(e.target.value)}
-              className="mt-2 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-4 text-sm text-slate-900 focus:border-blue-700 focus:ring-2 focus:ring-blue-700/20 focus:outline-none"
-            />
-          </div>
-
-          {/* Counters / Rooms */}
-          <div>
-            <label htmlFor="new-counter-input" className="block text-sm font-semibold text-slate-900">
+          {/* Card 2: Service Counters / Rooms */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
+            <label
+              htmlFor="new-counter-input"
+              className="block text-sm font-semibold text-slate-900"
+            >
               Service Counters or Rooms
             </label>
             <p className="mt-0.5 text-xs text-slate-500">
-              Add multiple desks if one shared line feeds several staff members.
+              One shared waiting line can feed multiple desks or rooms.
             </p>
-            <div className="mt-2.5 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               {counters.map((counter) => (
                 <div
                   key={counter}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-800"
+                  className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-sm font-semibold text-slate-800"
                 >
                   <span>{counter}</span>
                   {counters.length > 1 && (
@@ -213,7 +254,7 @@ export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
                       type="button"
                       onClick={() => handleRemoveCounter(counter)}
                       aria-label={`Remove ${counter}`}
-                      className="text-slate-400 hover:text-red-700"
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-700"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -221,7 +262,7 @@ export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
                 </div>
               ))}
             </div>
-            <div className="mt-2.5 flex gap-2">
+            <div className="mt-3 flex gap-2">
               <input
                 id="new-counter-input"
                 type="text"
@@ -235,12 +276,12 @@ export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
                   }
                 }}
                 placeholder="Add another desk (e.g., Room 2)"
-                className="min-h-[42px] flex-1 rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
+                className="min-h-[46px] flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:bg-white focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddCounter}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+                className="touch-press inline-flex min-h-[46px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Add Desk
@@ -248,54 +289,45 @@ export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
             </div>
           </div>
 
-          {/* Session Mode: Reusable Wall QR vs One-Time */}
-          <div className="border-t border-slate-200 pt-6">
-            <span className="block text-sm font-semibold text-slate-900">QR Persistence Mode</span>
-            <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setReusable(true)}
-                className={`rounded-xl border p-4 text-left transition-colors ${
-                  reusable
-                    ? 'border-blue-700 bg-blue-50/40'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <div className="text-sm font-semibold text-slate-900">
-                  Reusable Wall QR (Recommended)
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Keep one permanent printed QR code on your wall. End session nightly to wipe all
-                  visitor data, and reopen fresh at #1 next day.
+          {/* Card 3: Native iOS/Android Switch Settings */}
+          <div className="divide-y divide-slate-100 rounded-3xl border border-slate-200 bg-white px-5 sm:px-6">
+            <div className="flex items-center justify-between gap-4 py-4">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Reusable Wall QR</div>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                  Keep the same printed QR every day. End session nightly to wipe customer data,
+                  then reopen fresh at #1.
                 </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setReusable(false)}
-                className={`rounded-xl border p-4 text-left transition-colors ${
-                  !reusable
-                    ? 'border-blue-700 bg-blue-50/40'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <div className="text-sm font-semibold text-slate-900">One-Time Session</div>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Ephemeral pop-up queue for a single event or day. Everything closes permanently
-                  when you end the session.
-                </p>
-              </button>
+              </div>
+              <NativeSwitch
+                checked={reusable}
+                onChange={setReusable}
+                label="Reusable Wall QR"
+              />
             </div>
-          </div>
 
-          {/* Optional PIN & Rotating QR */}
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-            <div>
+            <div className="flex items-center justify-between gap-4 py-4">
+              <div>
+                <div className="text-sm font-semibold text-slate-900">60-Second Rotating QR</div>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                  For tablet or TV displays—rotates the scan link every minute to prevent remote
+                  photo sharing.
+                </p>
+              </div>
+              <NativeSwitch
+                checked={rotatingQrEnabled}
+                onChange={setRotatingQrEnabled}
+                label="Enable 60-second rotating QR"
+              />
+            </div>
+
+            <div className="py-4">
               <label htmlFor="station-pin" className="block text-sm font-semibold text-slate-900">
                 Host Recovery PIN (Optional)
               </label>
               <p className="mt-0.5 text-xs text-slate-500">
-                4–6 digits to reopen or manage this station from another device without signing up.
+                4–6 digits so you can unlock this station from any phone or computer without an
+                account.
               </p>
               <input
                 id="station-pin"
@@ -305,53 +337,33 @@ export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
                 value={pin}
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="e.g., 4321"
-                className="mt-2 min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-4 font-mono text-sm tracking-widest text-slate-900 focus:border-blue-700 focus:outline-none"
+                className="mt-2.5 min-h-[46px] w-full rounded-xl border border-slate-300 bg-slate-50 px-4 font-mono text-base tracking-widest text-slate-900 focus:border-blue-700 focus:bg-white focus:outline-none sm:max-w-xs"
               />
-            </div>
-
-            <div className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <div>
-                <div className="text-sm font-semibold text-slate-900">
-                  Anti-Share Rotating QR (Screen Mode)
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Rotate the QR link every 60 seconds when displayed on a tablet or TV so remote
-                  photos cannot join from home.
-                </p>
-              </div>
-              <label className="mt-3 inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800">
-                <input
-                  type="checkbox"
-                  checked={rotatingQrEnabled}
-                  onChange={(e) => setRotatingQrEnabled(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-                />
-                Enable 60-second rotating QR
-              </label>
             </div>
           </div>
 
           {error && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+              className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
             >
               {error}
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-3 border-t border-slate-200 pt-6">
+          {/* Desktop Submit Row */}
+          <div className="hidden items-center justify-end gap-3 pt-2 md:flex">
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="min-h-[46px] rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="min-h-[48px] rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-blue-700 px-6 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+              className="touch-press inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-blue-700 px-6 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
             >
               {submitting ? 'Creating Station…' : 'Create Queue & Generate QR'}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -359,6 +371,19 @@ export function CreateStationPage({ onNavigate }: CreateStationPageProps) {
           </div>
         </form>
       </main>
+
+      {/* Mobile Sticky Bottom Primary CTA (stays within 15% sticky height cap: 52px + 72px = 124px / 844px = 14.6%) */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 bg-white/95 px-4 py-3 backdrop-blur-md pb-safe md:hidden">
+        <button
+          type="submit"
+          form="create-station-form"
+          disabled={submitting}
+          className="touch-press flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-blue-700 px-5 text-sm font-semibold text-white transition-colors hover:bg-blue-800 disabled:opacity-60"
+        >
+          {submitting ? 'Creating Station…' : 'Create Queue & Generate QR'}
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

@@ -15,6 +15,7 @@ export interface CustomerAuth {
 const HOST_STORAGE_PREFIX = 'queuer_host_';
 const CUSTOMER_STORAGE_PREFIX = 'queuer_ticket_';
 const RECENT_STATIONS_KEY = 'queuer_recent_stations';
+const LAST_CUSTOMER_STATION_KEY = 'queuer_last_customer_station';
 
 export function saveHostAuth(auth: HostAuth): void {
   try {
@@ -49,6 +50,7 @@ export function getRecentHostStations(): string[] {
 export function saveCustomerAuth(auth: CustomerAuth): void {
   try {
     localStorage.setItem(CUSTOMER_STORAGE_PREFIX + auth.stationId, JSON.stringify(auth));
+    localStorage.setItem(LAST_CUSTOMER_STATION_KEY, auth.stationId);
   } catch {
     // Ignore
   }
@@ -63,9 +65,22 @@ export function loadCustomerAuth(stationId: string): CustomerAuth | null {
   }
 }
 
+export function getLastCustomerStationId(): string | null {
+  try {
+    const sid = localStorage.getItem(LAST_CUSTOMER_STATION_KEY);
+    if (!sid) return null;
+    return loadCustomerAuth(sid) ? sid : null;
+  } catch {
+    return null;
+  }
+}
+
 export function clearCustomerAuth(stationId: string): void {
   try {
     localStorage.removeItem(CUSTOMER_STORAGE_PREFIX + stationId);
+    if (localStorage.getItem(LAST_CUSTOMER_STATION_KEY) === stationId) {
+      localStorage.removeItem(LAST_CUSTOMER_STATION_KEY);
+    }
   } catch {
     // Ignore
   }

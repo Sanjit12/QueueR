@@ -4,6 +4,7 @@ import { CustomerView } from './components/CustomerView';
 import { DisplayView } from './components/DisplayView';
 import { HostDashboard } from './components/HostDashboard';
 import { LandingPage } from './components/LandingPage';
+import { OfflineIndicator } from './components/PWAInstallButton';
 
 function parseRoute(pathname: string) {
   const clean = pathname.replace(/\/+$/, '') || '/';
@@ -44,17 +45,20 @@ export default function App() {
 
   const route = parseRoute(pathname);
 
-  switch (route.page) {
-    case 'create':
-      return <CreateStationPage onNavigate={navigate} />;
-    case 'host':
-      return <HostDashboard stationId={route.stationId} onNavigate={navigate} />;
-    case 'customer':
-      return <CustomerView stationId={route.stationId} onNavigate={navigate} />;
-    case 'display':
-      return <DisplayView stationId={route.stationId} onNavigate={navigate} />;
-    case 'landing':
-    default:
-      return <LandingPage onNavigate={navigate} />;
-  }
+  return (
+    <>
+      <OfflineIndicator />
+      {route.page === 'create' && <CreateStationPage onNavigate={navigate} />}
+      {route.page === 'host' && (
+        <HostDashboard stationId={route.stationId} onNavigate={navigate} />
+      )}
+      {route.page === 'customer' && (
+        <CustomerView stationId={route.stationId} onNavigate={navigate} />
+      )}
+      {route.page === 'display' && (
+        <DisplayView stationId={route.stationId} onNavigate={navigate} />
+      )}
+      {route.page === 'landing' && <LandingPage onNavigate={navigate} />}
+    </>
+  );
 }

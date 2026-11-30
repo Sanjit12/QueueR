@@ -2,18 +2,22 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Check,
   CheckCircle2,
+  ChevronLeft,
   Copy,
   ExternalLink,
   Megaphone,
   Monitor,
-  Pause,
+  MoreHorizontal,
   Play,
   Plus,
   Power,
   Printer,
+  QrCode,
   RotateCcw,
   SkipForward,
+  SlidersHorizontal,
   UserPlus,
+  Users,
   Volume2,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -22,6 +26,8 @@ import { playTurnChime } from '../lib/sound';
 import { useStationSocket } from '../lib/useStationSocket';
 import { formatDurationCompact } from '../shared/queueLogic';
 import type { EndSessionSummary, PublicTicketView } from '../shared/types';
+import { BottomSheet } from './BottomSheet';
+import { BottomTabBar } from './BottomTabBar';
 import { PrintablePoster } from './PrintablePoster';
 import { VerificationBadgeCard } from './VerificationBadgeCard';
 
@@ -29,6 +35,8 @@ interface HostDashboardProps {
   stationId: string;
   onNavigate: (path: string) => void;
 }
+
+type MobileHostTab = 'queue' | 'qr' | 'controls';
 
 const PRESET_BROADCASTS = [
   'Doctor / agent is on a 10-minute break.',
@@ -62,6 +70,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
 
+  const [mobileTab, setMobileTab] = useState<MobileHostTab>('queue');
   const [activeCounter, setActiveCounter] = useState<string>('Counter 1');
   const [walkInInfo, setWalkInInfo] = useState('');
   const [walkInPriority, setWalkInPriority] = useState(false);
@@ -70,8 +79,13 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
   const [announcementInput, setAnnouncementInput] = useState('');
   const [newCounterName, setNewCounterName] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const [walkInSheetOpen, setWalkInSheetOpen] = useState(false);
+  const [broadcastSheetOpen, setBroadcastSheetOpen] = useState(false);
+  const [menuSheetOpen, setMenuSheetOpen] = useState(false);
   const [showPoster, setShowPoster] = useState(false);
   const [confirmEndOpen, setConfirmEndOpen] = useState(false);
+
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [summaryCard, setSummaryCard] = useState<EndSessionSummary | null>(null);
@@ -253,6 +267,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
       setSnapshot(res.snapshot);
       setWalkInInfo('');
       setWalkInPriority(false);
+      setWalkInSheetOpen(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not add walk-in ticket.');
     } finally {
@@ -268,6 +283,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
       const res = await api.setAnnouncement(auth, text);
       setSnapshot(res.snapshot);
       if (text) setAnnouncementInput('');
+      setBroadcastSheetOpen(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not update broadcast.');
     } finally {
@@ -326,6 +342,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
       setSnapshot(res.snapshot);
       setSummaryCard(res.summary);
       setConfirmEndOpen(false);
+      setMenuSheetOpen(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not end session.');
     } finally {
@@ -360,10 +377,10 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
   // PIN unlock / unauthorized screen
   if (!role) {
     return (
-      <div className="min-h-screen bg-slate-50 px-6 py-16">
-        <div className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-8">
-          <div className="font-display text-lg font-bold text-slate-900">QueueR</div>
-          <h1 className="mt-4 font-display text-2xl font-bold text-slate-900">
+      <div className="flex min-h-screen flex-col justify-between bg-slate-50 px-5 py-12 pb-28 md:pb-12">
+        <div className="mx-auto my-auto w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 shadow-xs">
+          <div className="font-display text-lg font-bold text-blue-700">QueueR</div>
+          <h1 className="mt-3 font-display text-2xl font-bold text-slate-900">
             Unlock Host Console
           </h1>
           <p className="mt-1.5 text-sm text-slate-600">
@@ -386,7 +403,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
                   value={unlockPin}
                   onChange={(e) => setUnlockPin(e.target.value.replace(/\D/g, ''))}
                   placeholder="Enter 4–6 digit PIN"
-                  className="mt-1.5 min-h-[46px] w-full rounded-lg border border-slate-300 px-4 font-mono text-base tracking-widest focus:border-blue-700 focus:outline-none"
+                  className="mt-1.5 min-h-[50px] w-full rounded-2xl border border-slate-300 bg-slate-50/70 px-4 font-mono text-lg tracking-widest focus:border-blue-700 focus:bg-white focus:outline-none"
                 />
               </div>
               {unlockError && (
@@ -397,14 +414,15 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
               <button
                 type="submit"
                 disabled={unlocking}
-                className="min-h-[46px] w-full rounded-lg bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                className="touch-press min-h-[50px] w-full rounded-2xl bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
               >
                 {unlocking ? 'Verifying…' : 'Unlock Station'}
               </button>
             </form>
           ) : (
-            <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
-              {actionError || 'No PIN is set on this station. Open it using the Backup Admin Link copied when the queue was created.'}
+            <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+              {actionError ||
+                'No PIN is set on this station. Open it using the Backup Admin Link copied when the queue was created.'}
             </div>
           )}
 
@@ -412,12 +430,13 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="text-sm font-medium text-slate-600 hover:text-slate-900"
+              className="text-sm font-semibold text-slate-600 hover:text-slate-900"
             >
               Return to QueueR Home
             </button>
           </div>
         </div>
+        <BottomTabBar activeTab="host" onNavigate={onNavigate} />
       </div>
     );
   }
@@ -438,25 +457,62 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
     ? `${window.location.origin}/host/${snapshot.id}?staff=${encodeURIComponent(auth.staffToken)}`
     : null;
 
+  const isAcceptingScans = snapshot.status !== 'paused';
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Contextual Operational Header */}
-      <header className="no-print sticky top-0 z-30 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-3.5">
-          <div className="flex min-w-0 items-center gap-3">
+    <div className="min-h-screen bg-slate-50 pb-24 text-slate-900 md:pb-10">
+      {/* Compact Sticky App Header (52px mobile, 60px desktop) */}
+      <header className="no-print sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md pt-safe">
+        <div className="mx-auto flex h-[52px] max-w-7xl items-center justify-between gap-2 px-3 sm:px-6 lg:h-[60px]">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+              aria-label="QueueR Home"
+              className="touch-press inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-700 hover:bg-slate-100 lg:hidden"
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/')}
+              className="hidden shrink-0 whitespace-nowrap font-display text-lg font-bold tracking-tight text-slate-900 lg:inline"
             >
               QueueR
             </button>
-            <span aria-hidden="true" className="text-slate-300">/</span>
-            <h1 className="truncate font-display text-base font-semibold text-slate-900">
-              {snapshot.name}
-            </h1>
-            <span aria-hidden="true" className="hidden text-slate-300 sm:inline">·</span>
-            <span className="hidden items-center gap-1.5 text-xs font-medium text-slate-500 sm:inline-flex whitespace-nowrap shrink-0">
+            <span aria-hidden="true" className="hidden text-slate-300 lg:inline">
+              /
+            </span>
+            <div className="min-w-0">
+              <h1 className="truncate font-display text-sm font-bold leading-tight text-slate-900 sm:text-base">
+                {snapshot.name}
+              </h1>
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 lg:hidden">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    connectionStatus === 'connected'
+                      ? 'bg-emerald-600'
+                      : connectionStatus === 'reconnecting'
+                        ? 'bg-amber-500'
+                        : 'bg-slate-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {connectionStatus === 'connected'
+                    ? 'Live'
+                    : connectionStatus === 'reconnecting'
+                      ? 'Reconnecting'
+                      : 'Syncing'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">Code {snapshot.joinCode}</span>
+              </div>
+            </div>
+            <span aria-hidden="true" className="hidden text-slate-300 lg:inline">
+              ·
+            </span>
+            <span className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-slate-500 lg:inline-flex">
               <span
                 className={`h-2 w-2 rounded-full ${
                   connectionStatus === 'connected'
@@ -475,11 +531,32 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Mobile Compact Header Actions */}
+          <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
             <button
               type="button"
               onClick={() => onNavigate(`/display/${snapshot.id}`)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+              aria-label="Open TV Display"
+              className="touch-press inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100"
+            >
+              <Monitor className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMenuSheetOpen(true)}
+              aria-label="Station options menu"
+              className="touch-press inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100"
+            >
+              <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Desktop Header Actions */}
+          <div className="hidden shrink-0 items-center gap-2 lg:flex">
+            <button
+              type="button"
+              onClick={() => onNavigate(`/display/${snapshot.id}`)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
             >
               <Monitor className="h-4 w-4" aria-hidden="true" />
               TV Display
@@ -487,7 +564,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
             <button
               type="button"
               onClick={() => setShowPoster(true)}
-              className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+              className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
             >
               <Printer className="h-4 w-4" aria-hidden="true" />
               Print Poster
@@ -496,7 +573,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
               <button
                 type="button"
                 onClick={() => setConfirmEndOpen(true)}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 text-xs font-semibold text-red-800 hover:bg-red-100 whitespace-nowrap"
+                className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-red-200 bg-red-50 px-3.5 text-xs font-semibold text-red-800 hover:bg-red-100"
               >
                 <Power className="h-4 w-4" aria-hidden="true" />
                 End Session
@@ -506,17 +583,17 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
         </div>
       </header>
 
-      <main className="no-print mx-auto max-w-7xl px-6 py-6">
+      <main className="no-print mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-6">
         {actionError && (
           <div
             role="alert"
-            className="mb-5 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
+            className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
           >
             <span>{actionError}</span>
             <button
               type="button"
               onClick={() => setActionError(null)}
-              className="text-xs font-semibold underline"
+              className="shrink-0 text-xs font-semibold underline"
             >
               Dismiss
             </button>
@@ -525,7 +602,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
 
         {/* Session Closed / End-of-Day Summary Card */}
         {snapshot.status === 'closed' ? (
-          <div className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-8">
+          <div className="mx-auto max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
             <div className="text-xs font-semibold text-emerald-700">
               Session Closed · All Customer Data Permanently Wiped
             </div>
@@ -564,13 +641,13 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
               </div>
             </div>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
               {snapshot.reusable && role === 'admin' && (
                 <button
                   type="button"
                   onClick={handleReopenSession}
                   disabled={busyAction === 'reopen'}
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                  className="touch-press inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
                 >
                   <Play className="h-4 w-4" aria-hidden="true" />
                   {busyAction === 'reopen'
@@ -581,599 +658,921 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
               <button
                 type="button"
                 onClick={() => onNavigate('/create')}
-                className="min-h-[46px] rounded-lg border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
+                className="touch-press min-h-[48px] rounded-2xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
               >
                 Start a New Station
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* LEFT MAIN WORKSPACE (8 cols) */}
-            <div className="space-y-6 lg:col-span-8">
-              {/* Station Status & Quick Metrics Bar */}
-              <div className="grid grid-cols-2 gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-4">
-                <div>
-                  <div className="text-xs font-medium text-slate-500">Waiting Now</div>
-                  <div
-                    data-testid="host-waiting-count"
-                    className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums"
-                  >
-                    {waitingTickets.length}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs font-medium text-slate-500">Served Today</div>
-                  <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                    {snapshot.stats.totalServed}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs font-medium text-slate-500">Avg Serve Time</div>
-                  <div className="mt-1 font-mono text-2xl font-bold text-slate-900 tabular-nums">
-                    {formatDurationCompact(snapshot.avgServeSeconds)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs font-medium text-slate-500">Queue Status</div>
-                  <div
-                    className={`mt-1 text-base font-semibold ${
-                      snapshot.status === 'paused' ? 'text-amber-700' : 'text-emerald-700'
+          <>
+            {/* Mobile Native Segmented Control (Queue / QR & Share / Controls) */}
+            <div
+              role="tablist"
+              aria-label="Host Console Sections"
+              className="mb-4 grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/80 p-1 lg:hidden"
+            >
+              {(
+                [
+                  { id: 'queue', label: `Queue (${waitingTickets.length})`, icon: Users },
+                  { id: 'qr', label: 'QR & Share', icon: QrCode },
+                  { id: 'controls', label: 'Controls', icon: SlidersHorizontal },
+                ] as const
+              ).map((seg) => {
+                const Icon = seg.icon;
+                const selected = mobileTab === seg.id;
+                return (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => setMobileTab(seg.id)}
+                    className={`touch-press inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all whitespace-nowrap ${
+                      selected
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {snapshot.status === 'paused' ? 'Paused' : 'Accepting Scans'}
-                  </div>
-                </div>
-              </div>
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{seg.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-              {/* Active Counter & Now Serving Command Card */}
-              <section
-                aria-label="Now Serving Controls"
-                className="rounded-xl border border-slate-200 bg-white p-6"
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
+              {/* LEFT MAIN WORKSPACE: QUEUE & NOW SERVING (8 cols on desktop, 'queue' tab on mobile) */}
+              <div
+                className={`space-y-4 lg:col-span-8 lg:block lg:space-y-6 ${
+                  mobileTab === 'queue' ? 'block' : 'hidden'
+                }`}
               >
-                {/* Counter Selector Tabs */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Active Service Counter">
-                    {snapshot.counters.map((counter) => {
-                      const servingHere = servingTickets.find((t) => t.counter === counter);
-                      const isSelected = activeCounter === counter;
-                      return (
-                        <button
-                          key={counter}
-                          type="button"
-                          role="tab"
-                          aria-selected={isSelected}
-                          onClick={() => setActiveCounter(counter)}
-                          className={`min-h-[38px] rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors whitespace-nowrap ${
-                            isSelected
-                              ? 'bg-slate-900 text-white'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          {counter}
-                          {servingHere ? ` · #${servingHere.number}` : ''}
-                        </button>
-                      );
-                    })}
+                {/* Compact Station Metrics Strip */}
+                <div className="grid grid-cols-3 gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xs sm:grid-cols-4 sm:p-5">
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 sm:text-xs">
+                      Waiting
+                    </div>
+                    <div
+                      data-testid="host-waiting-count"
+                      className="mt-0.5 font-mono text-2xl font-bold text-slate-900 tabular-nums"
+                    >
+                      {waitingTickets.length}
+                    </div>
                   </div>
-                  <span className="text-xs font-medium text-slate-500">
-                    {role === 'admin' ? 'Host Admin' : 'Counter Staff'}
-                  </span>
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 sm:text-xs">Served</div>
+                    <div className="mt-0.5 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                      {snapshot.stats.totalServed}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 sm:text-xs">
+                      Avg Time
+                    </div>
+                    <div className="mt-0.5 font-mono text-2xl font-bold text-slate-900 tabular-nums">
+                      {formatDurationCompact(snapshot.avgServeSeconds)}
+                    </div>
+                  </div>
+                  <div className="hidden sm:block">
+                    <div className="text-xs font-medium text-slate-500">Queue Status</div>
+                    <div
+                      className={`mt-1 text-base font-semibold ${
+                        snapshot.status === 'paused' ? 'text-amber-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {snapshot.status === 'paused' ? 'Paused' : 'Accepting Scans'}
+                    </div>
+                  </div>
                 </div>
 
-                {/* Now Serving Stage */}
-                <div className="mt-5 flex flex-col justify-between gap-6 md:flex-row md:items-center">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-slate-500">
-                      Now Serving at {activeCounter}
-                    </div>
-                    {servingAtActiveCounter ? (
-                      <div className="mt-2">
-                        <div className="flex flex-wrap items-baseline gap-3">
-                          <span
-                            data-testid="host-now-serving-number"
-                            className="font-mono text-5xl font-bold tracking-tight text-slate-900 tabular-nums"
+                {/* Active Counter & Now Serving Command Card */}
+                <section
+                  aria-label="Now Serving Controls"
+                  className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
+                >
+                  {/* Scrollable Counter Selector Tabs */}
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+                    <div
+                      className="flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5"
+                      role="tablist"
+                      aria-label="Active Service Counter"
+                    >
+                      {snapshot.counters.map((counter) => {
+                        const servingHere = servingTickets.find((t) => t.counter === counter);
+                        const isSelected = activeCounter === counter;
+                        return (
+                          <button
+                            key={counter}
+                            type="button"
+                            role="tab"
+                            aria-selected={isSelected}
+                            onClick={() => setActiveCounter(counter)}
+                            className={`touch-press min-h-[42px] shrink-0 whitespace-nowrap rounded-xl px-3.5 text-sm font-semibold transition-colors ${
+                              isSelected
+                                ? 'bg-slate-900 text-white'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
                           >
-                            #{servingAtActiveCounter.number}
-                          </span>
-                          <span className="text-sm font-medium text-slate-600">
-                            {servingAtActiveCounter.isWalkIn ? 'Walk-in' : 'Mobile QR'}
-                            {servingAtActiveCounter.priority ? ' · Priority' : ''}
-                          </span>
-                        </div>
-                        <p
-                          data-testid="host-now-serving-info"
-                          className="mt-2 text-base font-medium text-slate-800"
-                        >
-                          {servingAtActiveCounter.info || 'No verification details entered yet'}
-                        </p>
+                            {counter}
+                            {servingHere ? ` · #${servingHere.number}` : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <span className="hidden shrink-0 text-xs font-medium text-slate-500 sm:inline">
+                      {role === 'admin' ? 'Host Admin' : 'Counter Staff'}
+                    </span>
+                  </div>
 
-                        {servingAtActiveCounter.verification && (
-                          <div className="mt-3">
-                            <VerificationBadgeCard
-                              badge={servingAtActiveCounter.verification}
-                              counter={servingAtActiveCounter.counter}
-                              compact
-                            />
+                  {/* Now Serving Stage */}
+                  <div className="mt-5 flex flex-col justify-between gap-5 md:flex-row md:items-center">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-slate-500">
+                        Now Serving at {activeCounter}
+                      </div>
+                      {servingAtActiveCounter ? (
+                        <div className="mt-2">
+                          <div className="flex flex-wrap items-baseline gap-3">
+                            <span
+                              data-testid="host-now-serving-number"
+                              className="font-mono text-6xl font-bold leading-none tracking-tight text-slate-900 tabular-nums sm:text-5xl"
+                            >
+                              #{servingAtActiveCounter.number}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-500 sm:text-sm">
+                              {servingAtActiveCounter.isWalkIn ? 'Walk-in' : 'Mobile QR'}
+                              {servingAtActiveCounter.priority ? ' · Priority' : ''}
+                            </span>
                           </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="mt-3">
-                        <div className="font-display text-2xl font-semibold text-slate-400">
-                          Counter idle
+                          <p
+                            data-testid="host-now-serving-info"
+                            className="mt-2.5 text-base font-semibold text-slate-800"
+                          >
+                            {servingAtActiveCounter.info || 'No verification details entered yet'}
+                          </p>
+
+                          {servingAtActiveCounter.verification && (
+                            <div className="mt-3">
+                              <VerificationBadgeCard
+                                badge={servingAtActiveCounter.verification}
+                                counter={servingAtActiveCounter.counter}
+                                compact
+                              />
+                            </div>
+                          )}
                         </div>
-                        <p className="mt-1 text-sm text-slate-500">
-                          {nextWaiting
-                            ? `Ready to call #${nextWaiting.number} to ${activeCounter}.`
-                            : 'Waiting for visitors to scan the QR code or add a walk-in.'}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Dominant Primary CTA + Secondary Ticket Actions */}
-                  <div className="flex flex-col gap-2.5 sm:min-w-[230px]">
-                    <button
-                      type="button"
-                      onClick={handleCallNext}
-                      disabled={busyAction === 'call-next' || (!nextWaiting && !servingAtActiveCounter)}
-                      className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-base font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap"
-                    >
-                      <Volume2 className="h-5 w-5" aria-hidden="true" />
-                      {nextWaiting
-                        ? `Call Next (#${nextWaiting.number})`
-                        : servingAtActiveCounter
-                          ? 'Complete Current'
-                          : 'Queue Empty'}
-                    </button>
-
-                    {servingAtActiveCounter && (
-                      <div className="grid grid-cols-3 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleTicketAction(servingAtActiveCounter, 'complete')}
-                          disabled={busyAction !== null}
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 whitespace-nowrap"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Done
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleTicketAction(servingAtActiveCounter, 'push_back')}
-                          disabled={busyAction !== null}
-                          title="Move back 2 spots in waiting line"
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                          Back 2
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleTicketAction(servingAtActiveCounter, 'skip')}
-                          disabled={busyAction !== null}
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-semibold text-red-700 hover:bg-red-50 whitespace-nowrap"
-                        >
-                          <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-                          No-Show
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              {/* Waiting Line + Walk-In / Priority Insert */}
-              <section
-                aria-label="Waiting Line"
-                className="rounded-xl border border-slate-200 bg-white"
-              >
-                <div className="border-b border-slate-200 p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h2 className="font-display text-lg font-semibold text-slate-900">
-                        Waiting Line ({waitingTickets.length})
-                      </h2>
-                      <p className="text-xs text-slate-500">
-                        Live customer verification notes appear automatically as visitors update
-                        their phones.
-                      </p>
+                      ) : (
+                        <div className="mt-3">
+                          <div className="font-display text-2xl font-bold text-slate-400">
+                            Counter idle
+                          </div>
+                          <p className="mt-1 text-sm text-slate-500">
+                            {nextWaiting
+                              ? `Ready to call #${nextWaiting.number} to ${activeCounter}.`
+                              : 'Waiting for visitors to scan the QR code or add a walk-in.'}
+                          </p>
+                        </div>
+                      )}
                     </div>
-                  </div>
 
-                  {/* Inline Walk-in / Priority Insert Form */}
-                  <form
-                    onSubmit={handleAddWalkIn}
-                    className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center"
-                  >
-                    <label htmlFor="walkin-info" className="sr-only">
-                      Walk-in customer name or verification note
-                    </label>
-                    <input
-                      id="walkin-info"
-                      type="text"
-                      maxLength={140}
-                      value={walkInInfo}
-                      onChange={(e) => setWalkInInfo(e.target.value)}
-                      placeholder="Add walk-in visitor (e.g., Mr. Rahman — Walk-in)"
-                      className="min-h-[42px] flex-1 rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
-                    />
-                    <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 whitespace-nowrap">
-                      <input
-                        type="checkbox"
-                        checked={walkInPriority}
-                        onChange={(e) => setWalkInPriority(e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 text-blue-700"
-                      />
-                      Priority Front
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={addingWalkIn}
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
-                    >
-                      <UserPlus className="h-4 w-4" aria-hidden="true" />
-                      {walkInPriority ? 'Priority Insert' : 'Add Walk-in'}
-                    </button>
-                  </form>
-                </div>
-
-                {waitingTickets.length === 0 ? (
-                  <div className="px-6 py-12 text-center">
-                    <div className="text-sm font-semibold text-slate-700">
-                      No one is waiting right now
-                    </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Visitors scanning the QR code or entering code{' '}
-                      <span className="font-mono font-semibold text-slate-900">
-                        {snapshot.joinCode}
-                      </span>{' '}
-                      will appear here in real time.
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="divide-y divide-slate-100" data-testid="host-waiting-list">
-                    {waitingTickets.map((ticket, index) => (
-                      <li
-                        key={ticket.id}
-                        className="flex flex-col justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-slate-50 sm:flex-row sm:items-center"
+                    {/* Dominant Primary CTA + Tactile Secondary Controls */}
+                    <div className="flex flex-col gap-2.5 sm:min-w-[240px]">
+                      <button
+                        type="button"
+                        onClick={handleCallNext}
+                        disabled={
+                          busyAction === 'call-next' || (!nextWaiting && !servingAtActiveCounter)
+                        }
+                        className="touch-press inline-flex min-h-[54px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-blue-700 px-5 text-base font-semibold text-white transition-colors hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                       >
-                        <div className="flex min-w-0 items-center gap-4">
-                          <span className="w-12 shrink-0 font-mono text-lg font-bold text-slate-900 tabular-nums">
-                            #{ticket.number}
-                          </span>
-                          <div className="min-w-0">
-                            <div className="truncate text-sm font-semibold text-slate-900">
-                              {ticket.info || 'Waiting visitor (no details added)'}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                              <span>{index === 0 ? 'Up next' : `Position ${index + 1}`}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>{ticket.isWalkIn ? 'Walk-in' : 'Mobile QR'}</span>
-                              {ticket.priority && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-semibold text-amber-700">Priority</span>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        </div>
+                        <Volume2 className="h-5 w-5" aria-hidden="true" />
+                        {nextWaiting
+                          ? `Call Next (#${nextWaiting.number})`
+                          : servingAtActiveCounter
+                            ? 'Complete Current'
+                            : 'Queue Empty'}
+                      </button>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                      {servingAtActiveCounter && (
+                        <div className="grid grid-cols-3 gap-2">
                           <button
                             type="button"
-                            onClick={() => handleTicketAction(ticket, 'call_specific')}
+                            onClick={() => handleTicketAction(servingAtActiveCounter, 'complete')}
                             disabled={busyAction !== null}
-                            className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap"
+                            className="touch-press inline-flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
                           >
-                            Call to {activeCounter}
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            Done
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleTicketAction(ticket, 'skip')}
+                            onClick={() => handleTicketAction(servingAtActiveCounter, 'push_back')}
                             disabled={busyAction !== null}
-                            aria-label={`Skip ticket #${ticket.number}`}
-                            className="min-h-[36px] rounded-lg border border-transparent px-2.5 text-xs font-semibold text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 whitespace-nowrap"
+                            title="Move back 2 spots in waiting line"
+                            className="touch-press inline-flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                           >
-                            Skip
+                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                            Back 2
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleTicketAction(servingAtActiveCounter, 'skip')}
+                            disabled={busyAction !== null}
+                            className="touch-press inline-flex min-h-[44px] items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-red-200 bg-white px-2.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                          >
+                            <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+                            No-Show
                           </button>
                         </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-
-              {/* 1-Tap Status Broadcast Bar */}
-              <section
-                aria-label="Live Status Broadcast"
-                className="rounded-xl border border-slate-200 bg-white p-5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Megaphone className="h-4 w-4 text-blue-700" aria-hidden="true" />
-                    <h2 className="font-display text-base font-semibold text-slate-900">
-                      1-Tap Waiting Room Broadcast
-                    </h2>
+                      )}
+                    </div>
                   </div>
-                  {snapshot.announcement && (
+                </section>
+
+                {/* Mobile 2-Up Quick Action Triggers (Walk-in Sheet + Broadcast Sheet) */}
+                <div className="grid grid-cols-2 gap-3 lg:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setWalkInSheetOpen(true)}
+                    className="touch-press flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 shadow-xs hover:bg-slate-50"
+                  >
+                    <UserPlus className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                    <span>+ Walk-in</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBroadcastSheetOpen(true)}
+                    className="touch-press relative flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 shadow-xs hover:bg-slate-50"
+                  >
+                    <Megaphone className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                    <span>Broadcast</span>
+                    {snapshot.announcement && (
+                      <span
+                        aria-label="Active broadcast"
+                        className="h-2 w-2 rounded-full bg-amber-500"
+                      />
+                    )}
+                  </button>
+                </div>
+
+                {/* Active Broadcast Indicator on Mobile */}
+                {snapshot.announcement && (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950 lg:hidden">
+                    <span className="truncate">Notice: {snapshot.announcement.text}</span>
                     <button
                       type="button"
                       onClick={() => handleSendAnnouncement('')}
-                      className="text-xs font-semibold text-red-700 hover:underline"
+                      className="shrink-0 font-bold text-red-700 underline"
                     >
-                      Clear active notice
+                      Clear
                     </button>
-                  )}
-                </div>
-
-                {snapshot.announcement && (
-                  <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-900">
-                    Active notice: {snapshot.announcement.text}
                   </div>
                 )}
 
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {PRESET_BROADCASTS.map((msg) => (
-                    <button
-                      key={msg}
-                      type="button"
-                      onClick={() => handleSendAnnouncement(msg)}
-                      className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-100"
-                    >
-                      {msg}
-                    </button>
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (announcementInput.trim()) {
-                      handleSendAnnouncement(announcementInput.trim());
-                    }
-                  }}
-                  className="mt-3 flex gap-2"
+                {/* Waiting Line Card */}
+                <section
+                  aria-label="Waiting Line"
+                  className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs"
                 >
-                  <label htmlFor="broadcast-input" className="sr-only">
-                    Custom broadcast message
-                  </label>
-                  <input
-                    id="broadcast-input"
-                    type="text"
-                    maxLength={160}
-                    value={announcementInput}
-                    onChange={(e) => setAnnouncementInput(e.target.value)}
-                    placeholder="Type a short notice for everyone waiting…"
-                    className="min-h-[40px] flex-1 rounded-lg border border-slate-300 px-3.5 text-sm focus:border-blue-700 focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!announcementInput.trim() || busyAction === 'announcement'}
-                    className="min-h-[40px] rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
-                  >
-                    Broadcast
-                  </button>
-                </form>
-              </section>
-            </div>
+                  <div className="border-b border-slate-100 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg">
+                          Waiting Line ({waitingTickets.length})
+                        </h2>
+                        <p className="text-xs text-slate-500">
+                          Verification details sync live as visitors type on their phones.
+                        </p>
+                      </div>
+                    </div>
 
-            {/* RIGHT RAIL: QR CODE, JOIN CODE & STATION CONTROLS (4 cols) */}
-            <aside className="space-y-6 lg:col-span-4">
-              {/* Live QR Card */}
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-base font-semibold text-slate-900">
-                    Station Join QR
-                  </h2>
-                  <span className="text-xs font-medium text-slate-500">
-                    {snapshot.reusable ? 'Reusable Wall QR' : 'One-Time Session'}
-                  </span>
-                </div>
+                    {/* Desktop Inline Walk-in / Priority Form */}
+                    <form
+                      onSubmit={handleAddWalkIn}
+                      className="mt-4 hidden items-center gap-2.5 lg:flex"
+                    >
+                      <label htmlFor="walkin-info" className="sr-only">
+                        Walk-in customer name or verification note
+                      </label>
+                      <input
+                        id="walkin-info"
+                        type="text"
+                        maxLength={140}
+                        value={walkInInfo}
+                        onChange={(e) => setWalkInInfo(e.target.value)}
+                        placeholder="Add walk-in visitor (e.g., Mr. Rahman — Walk-in)"
+                        className="min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
+                      />
+                      <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={walkInPriority}
+                          onChange={(e) => setWalkInPriority(e.target.checked)}
+                          className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                        />
+                        Priority Front
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={addingWalkIn}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                      >
+                        <UserPlus className="h-4 w-4" aria-hidden="true" />
+                        {walkInPriority ? 'Priority Insert' : 'Add Walk-in'}
+                      </button>
+                    </form>
+                  </div>
 
-                <div className="mt-4 flex flex-col items-center rounded-xl border border-slate-200 bg-slate-50 p-5">
-                  <div className="rounded-xl bg-white p-3">
-                    <QRCodeSVG value={joinUrl} size={176} level="M" />
+                  {waitingTickets.length === 0 ? (
+                    <div className="px-6 py-11 text-center">
+                      <div className="text-sm font-semibold text-slate-700">
+                        No one is waiting right now
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Visitors scanning the QR code or entering code{' '}
+                        <span className="font-mono font-semibold text-slate-900">
+                          {snapshot.joinCode}
+                        </span>{' '}
+                        will appear here in real time.
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-slate-100" data-testid="host-waiting-list">
+                      {waitingTickets.map((ticket, index) => (
+                        <li
+                          key={ticket.id}
+                          className="flex min-h-[68px] flex-col justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-slate-50/70 sm:flex-row sm:items-center sm:px-5"
+                        >
+                          <div className="flex min-w-0 items-center gap-3.5">
+                            <span className="w-12 shrink-0 font-mono text-xl font-bold text-slate-900 tabular-nums">
+                              #{ticket.number}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-semibold text-slate-900">
+                                {ticket.info || 'Waiting visitor (no details added)'}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                                <span>{index === 0 ? 'Up next' : `Position ${index + 1}`}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{ticket.isWalkIn ? 'Walk-in' : 'Mobile QR'}</span>
+                                {ticket.priority && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-semibold text-amber-700">Priority</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2 pl-15 sm:pl-0">
+                            <button
+                              type="button"
+                              onClick={() => handleTicketAction(ticket, 'call_specific')}
+                              disabled={busyAction !== null}
+                              className="touch-press min-h-[40px] flex-1 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 sm:flex-initial"
+                            >
+                              Call to {activeCounter}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleTicketAction(ticket, 'skip')}
+                              disabled={busyAction !== null}
+                              aria-label={`Skip ticket #${ticket.number}`}
+                              className="touch-press min-h-[40px] whitespace-nowrap rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                            >
+                              Skip
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                {/* Desktop 1-Tap Waiting Room Broadcast Bar */}
+                <section
+                  aria-label="Live Status Broadcast"
+                  className="hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-xs lg:block"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Megaphone className="h-4 w-4 text-blue-700" aria-hidden="true" />
+                      <h2 className="font-display text-base font-bold text-slate-900">
+                        1-Tap Waiting Room Broadcast
+                      </h2>
+                    </div>
+                    {snapshot.announcement && (
+                      <button
+                        type="button"
+                        onClick={() => handleSendAnnouncement('')}
+                        className="text-xs font-semibold text-red-700 hover:underline"
+                      >
+                        Clear active notice
+                      </button>
+                    )}
                   </div>
-                  <div className="mt-4 text-xs font-medium text-slate-500">4-Digit Join Code</div>
-                  <div
-                    data-testid="host-join-code"
-                    className="mt-0.5 font-mono text-3xl font-bold tracking-[0.2em] text-slate-900 tabular-nums"
-                  >
-                    {snapshot.joinCode}
-                  </div>
-                  {snapshot.rotatingQrEnabled && (
-                    <div className="mt-2 font-mono text-xs font-medium text-blue-700 tabular-nums">
-                      Rotating token refreshes in {qrCountdown}s
+
+                  {snapshot.announcement && (
+                    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-950">
+                      Active notice: {snapshot.announcement.text}
                     </div>
                   )}
-                </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => copyText('customer', joinUrl)}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {PRESET_BROADCASTS.map((msg) => (
+                      <button
+                        key={msg}
+                        type="button"
+                        onClick={() => handleSendAnnouncement(msg)}
+                        className="min-h-[38px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-100"
+                      >
+                        {msg}
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (announcementInput.trim()) {
+                        handleSendAnnouncement(announcementInput.trim());
+                      }
+                    }}
+                    className="mt-3 flex gap-2"
                   >
-                    {copiedKey === 'customer' ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    {copiedKey === 'customer' ? 'Copied' : 'Copy Join Link'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`/q/${snapshot.id}?manual=1`)}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    Customer View
-                  </button>
-                </div>
+                    <label htmlFor="broadcast-input" className="sr-only">
+                      Custom broadcast message
+                    </label>
+                    <input
+                      id="broadcast-input"
+                      type="text"
+                      maxLength={160}
+                      value={announcementInput}
+                      onChange={(e) => setAnnouncementInput(e.target.value)}
+                      placeholder="Type a short notice for everyone waiting…"
+                      className="min-h-[42px] flex-1 rounded-xl border border-slate-300 px-3.5 text-sm focus:border-blue-700 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!announcementInput.trim() || busyAction === 'announcement'}
+                      className="min-h-[42px] whitespace-nowrap rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      Broadcast
+                    </button>
+                  </form>
+                </section>
               </div>
 
-              {/* Station Settings & Recovery Links (Admin) */}
-              {role === 'admin' && (
-                <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
-                  <h2 className="font-display text-base font-semibold text-slate-900">
+              {/* RIGHT RAIL ON DESKTOP / DEDICATED TABS ON MOBILE (4 cols) */}
+              <aside className="space-y-5 lg:col-span-4 lg:space-y-6">
+                {/* Live QR & Share Card */}
+                <div
+                  className={`rounded-3xl border border-slate-200 bg-white p-5 shadow-xs lg:block ${
+                    mobileTab === 'qr' ? 'block' : 'hidden'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-base font-bold text-slate-900">
+                      Station Join QR
+                    </h2>
+                    <span className="text-xs font-medium text-slate-500">
+                      {snapshot.reusable ? 'Reusable Wall QR' : 'One-Time Session'}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                    <div className="rounded-2xl bg-white p-3.5 shadow-xs">
+                      <QRCodeSVG value={joinUrl} size={184} level="M" />
+                    </div>
+                    <div className="mt-4 text-xs font-medium text-slate-500">4-Digit Join Code</div>
+                    <div
+                      data-testid="host-join-code"
+                      className="mt-0.5 font-mono text-4xl font-bold tracking-[0.2em] text-slate-900 tabular-nums"
+                    >
+                      {snapshot.joinCode}
+                    </div>
+                    {snapshot.rotatingQrEnabled && (
+                      <div className="mt-2 font-mono text-xs font-semibold text-blue-700 tabular-nums">
+                        Rotating token refreshes in {qrCountdown}s
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => copyText('customer', joinUrl)}
+                      className="touch-press inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                    >
+                      {copiedKey === 'customer' ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {copiedKey === 'customer' ? 'Copied' : 'Copy Join Link'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(`/q/${snapshot.id}?manual=1`)}
+                      className="touch-press inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                      Customer View
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPoster(true)}
+                    className="touch-press mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    <Printer className="h-4 w-4" aria-hidden="true" />
+                    Print Wall Poster
+                  </button>
+                </div>
+
+                {/* Station Controls & Recovery Links */}
+                <div
+                  className={`space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-xs lg:block ${
+                    mobileTab === 'controls' ? 'block' : 'hidden'
+                  }`}
+                >
+                  <h2 className="font-display text-base font-bold text-slate-900">
                     Station Controls
                   </h2>
 
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                    <div>
-                      <div className="text-sm font-medium text-slate-900">Accepting New Scans</div>
-                      <div className="text-xs text-slate-500">
-                        Pause intake temporarily without closing.
+                  {role === 'admin' ? (
+                    <>
+                      {/* Native Switch: Accepting New Scans */}
+                      <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+                        <div>
+                          <div className="text-sm font-semibold text-slate-900">
+                            Accepting New Scans
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            Pause intake temporarily without closing.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={isAcceptingScans}
+                          aria-label="Accepting New Scans"
+                          onClick={handleTogglePause}
+                          disabled={busyAction === 'pause'}
+                          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                            isAcceptingScans ? 'bg-blue-700' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                              isAcceptingScans ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleTogglePause}
-                      disabled={busyAction === 'pause'}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
-                    >
-                      {snapshot.status === 'paused' ? (
-                        <>
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          Resume
-                        </>
-                      ) : (
-                        <>
-                          <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                          Pause
-                        </>
-                      )}
-                    </button>
-                  </div>
 
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                    <div>
-                      <div className="text-sm font-medium text-slate-900">60s Rotating QR</div>
-                      <div className="text-xs text-slate-500">
-                        Stop remote screenshot sharing on screens.
+                      {/* Native Switch: 60s Rotating QR */}
+                      <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+                        <div>
+                          <div className="text-sm font-semibold text-slate-900">
+                            60s Rotating QR
+                          </div>
+                          <div className="text-xs text-slate-500">
+                            Stop remote screenshot sharing on screens.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={snapshot.rotatingQrEnabled}
+                          aria-label="60s Rotating QR"
+                          onClick={handleToggleRotatingQr}
+                          disabled={busyAction === 'rotating-qr'}
+                          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                            snapshot.rotatingQrEnabled ? 'bg-blue-700' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                              snapshot.rotatingQrEnabled ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleToggleRotatingQr}
-                      disabled={busyAction === 'rotating-qr'}
-                      className={`min-h-[36px] rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
-                        snapshot.rotatingQrEnabled
-                          ? 'border-blue-700 bg-blue-50 text-blue-800'
-                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      {snapshot.rotatingQrEnabled ? 'Enabled' : 'Off'}
-                    </button>
-                  </div>
 
-                  {/* Add Counter */}
-                  <form onSubmit={handleAddCounter} className="border-b border-slate-100 pb-4">
-                    <label
-                      htmlFor="host-add-counter"
-                      className="block text-xs font-semibold text-slate-700"
-                    >
-                      Add Service Counter
-                    </label>
-                    <div className="mt-1.5 flex gap-2">
-                      <input
-                        id="host-add-counter"
-                        type="text"
-                        maxLength={30}
-                        value={newCounterName}
-                        onChange={(e) => setNewCounterName(e.target.value)}
-                        placeholder="e.g., Counter 3"
-                        className="min-h-[38px] flex-1 rounded-lg border border-slate-300 px-3 text-xs focus:border-blue-700 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        Add
-                      </button>
-                    </div>
-                  </form>
+                      {/* Add Counter */}
+                      <form onSubmit={handleAddCounter} className="border-b border-slate-100 pb-4">
+                        <label
+                          htmlFor="host-add-counter"
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          Add Service Counter
+                        </label>
+                        <div className="mt-2 flex gap-2">
+                          <input
+                            id="host-add-counter"
+                            type="text"
+                            maxLength={30}
+                            value={newCounterName}
+                            onChange={(e) => setNewCounterName(e.target.value)}
+                            placeholder="e.g., Counter 3"
+                            className="min-h-[42px] flex-1 rounded-xl border border-slate-300 bg-slate-50/70 px-3 text-sm focus:border-blue-700 focus:bg-white focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="touch-press inline-flex min-h-[42px] items-center gap-1 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            Add
+                          </button>
+                        </div>
+                      </form>
 
-                  {/* Backup Admin & Staff Links */}
-                  <div className="space-y-2">
-                    {backupAdminUrl && (
+                      {/* Backup Admin & Staff Links */}
+                      <div className="space-y-2">
+                        {backupAdminUrl && (
+                          <button
+                            type="button"
+                            onClick={() => copyText('admin', backupAdminUrl)}
+                            className="touch-press flex min-h-[46px] w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                          >
+                            <span>Copy Backup Admin Link (Keep Secret)</span>
+                            {copiedKey === 'admin' ? (
+                              <Check className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                            )}
+                          </button>
+                        )}
+
+                        {staffShareUrl && (
+                          <button
+                            type="button"
+                            onClick={() => copyText('staff', staffShareUrl)}
+                            className="touch-press flex min-h-[46px] w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                          >
+                            <span>Invite Counter Staff Link</span>
+                            {copiedKey === 'staff' ? (
+                              <Check className="h-4 w-4 text-emerald-700" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
                       <button
                         type="button"
-                        onClick={() => copyText('admin', backupAdminUrl)}
-                        className="flex min-h-[40px] w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                        onClick={() => setConfirmEndOpen(true)}
+                        className="touch-press flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 text-xs font-semibold text-red-800 hover:bg-red-100 lg:hidden"
                       >
-                        <span>Copy Backup Admin Link (Keep Secret)</span>
-                        {copiedKey === 'admin' ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                        )}
+                        <Power className="h-4 w-4" aria-hidden="true" />
+                        End &amp; Wipe Session
                       </button>
-                    )}
-
-                    {staffShareUrl && (
-                      <button
-                        type="button"
-                        onClick={() => copyText('staff', staffShareUrl)}
-                        className="flex min-h-[40px] w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
-                      >
-                        <span>Invite Counter Staff Link</span>
-                        {copiedKey === 'staff' ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                        )}
-                      </button>
-                    )}
-                  </div>
+                    </>
+                  ) : (
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      Signed in as Counter Staff. You can call tickets, add walk-ins, and send
+                      broadcasts. Only the station host can change station settings or close the
+                      session.
+                    </p>
+                  )}
                 </div>
-              )}
-            </aside>
-          </div>
+              </aside>
+            </div>
+          </>
         )}
       </main>
 
-      {/* Inline End Session Confirmation Modal */}
-      {confirmEndOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Confirm End Session"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="font-display text-xl font-bold text-slate-900">
-              End session &amp; wipe all tickets?
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              All serial numbers and customer verification details will be permanently deleted right
-              away, and connected phones will show that this session has ended. You&apos;ll see a
-              daily summary card right after.
-            </p>
-            <div className="mt-6 flex items-center justify-end gap-2.5">
+      {/* Mobile Walk-in / Priority Insert Bottom Sheet */}
+      <BottomSheet
+        open={walkInSheetOpen}
+        onClose={() => setWalkInSheetOpen(false)}
+        title="Add Walk-in Visitor"
+        subtitle="Issue a live serial number for someone without a phone."
+      >
+        <form onSubmit={handleAddWalkIn} className="space-y-4">
+          <div>
+            <label
+              htmlFor="sheet-walkin-info"
+              className="block text-sm font-semibold text-slate-900"
+            >
+              Visitor Name or Note
+            </label>
+            <input
+              id="sheet-walkin-info"
+              type="text"
+              maxLength={140}
+              value={walkInInfo}
+              onChange={(e) => setWalkInInfo(e.target.value)}
+              placeholder="e.g., Mr. Rahman — Walk-in"
+              className="mt-1.5 min-h-[48px] w-full rounded-2xl border border-slate-300 bg-slate-50/70 px-4 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5">
+            <div>
+              <div className="text-sm font-semibold text-slate-900">Priority Front</div>
+              <div className="text-xs text-slate-500">
+                Place this ticket at the very front of the waiting line.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={walkInPriority}
+              aria-label="Priority Front"
+              onClick={() => setWalkInPriority((prev) => !prev)}
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                walkInPriority ? 'bg-blue-700' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                  walkInPriority ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            disabled={addingWalkIn}
+            className="touch-press inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-blue-700 px-5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+          >
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            {addingWalkIn
+              ? 'Adding…'
+              : walkInPriority
+                ? 'Insert Priority Ticket'
+                : 'Add Walk-in Ticket'}
+          </button>
+        </form>
+      </BottomSheet>
+
+      {/* Mobile Broadcast Bottom Sheet */}
+      <BottomSheet
+        open={broadcastSheetOpen}
+        onClose={() => setBroadcastSheetOpen(false)}
+        title="Waiting Room Broadcast"
+        subtitle="Instantly displays on every waiting phone and TV screen."
+      >
+        <div className="space-y-4">
+          {snapshot.announcement && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950">
+              <span>{snapshot.announcement.text}</span>
               <button
                 type="button"
-                onClick={() => setConfirmEndOpen(false)}
-                className="min-h-[42px] rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                onClick={() => handleSendAnnouncement('')}
+                className="shrink-0 text-xs font-bold text-red-700 underline"
               >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleEndSession}
-                disabled={busyAction === 'end-session'}
-                className="min-h-[42px] rounded-lg bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60"
-              >
-                {busyAction === 'end-session' ? 'Ending…' : 'End & Wipe Session'}
+                Clear
               </button>
             </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              1-Tap Quick Notices
+            </div>
+            {PRESET_BROADCASTS.map((msg) => (
+              <button
+                key={msg}
+                type="button"
+                onClick={() => handleSendAnnouncement(msg)}
+                className="touch-press flex min-h-[48px] w-full items-center rounded-2xl border border-slate-200 bg-slate-50 px-4 text-left text-sm font-medium text-slate-800 hover:bg-slate-100"
+              >
+                {msg}
+              </button>
+            ))}
           </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (announcementInput.trim()) {
+                handleSendAnnouncement(announcementInput.trim());
+              }
+            }}
+            className="space-y-2.5 border-t border-slate-100 pt-4"
+          >
+            <label
+              htmlFor="sheet-broadcast-input"
+              className="block text-xs font-semibold uppercase tracking-wide text-slate-500"
+            >
+              Custom Notice
+            </label>
+            <input
+              id="sheet-broadcast-input"
+              type="text"
+              maxLength={160}
+              value={announcementInput}
+              onChange={(e) => setAnnouncementInput(e.target.value)}
+              placeholder="Type a short notice for everyone waiting…"
+              className="min-h-[48px] w-full rounded-2xl border border-slate-300 bg-slate-50/70 px-4 text-sm focus:border-blue-700 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!announcementInput.trim() || busyAction === 'announcement'}
+              className="touch-press min-h-[48px] w-full rounded-2xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              Send Broadcast
+            </button>
+          </form>
         </div>
-      )}
+      </BottomSheet>
+
+      {/* Mobile Station Menu Bottom Sheet */}
+      <BottomSheet
+        open={menuSheetOpen}
+        onClose={() => setMenuSheetOpen(false)}
+        title={snapshot.name}
+        subtitle={`Join Code ${snapshot.joinCode} · ${role === 'admin' ? 'Host Admin' : 'Counter Staff'}`}
+      >
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setMenuSheetOpen(false);
+              onNavigate(`/display/${snapshot.id}`);
+            }}
+            className="touch-press flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-900"
+          >
+            <Monitor className="h-4 w-4 text-blue-700" aria-hidden="true" />
+            Open Waiting Room TV Display
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuSheetOpen(false);
+              setShowPoster(true);
+            }}
+            className="touch-press flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-900"
+          >
+            <Printer className="h-4 w-4 text-slate-700" aria-hidden="true" />
+            Print Wall QR Poster
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuSheetOpen(false);
+              onNavigate(`/q/${snapshot.id}?manual=1`);
+            }}
+            className="touch-press flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-900"
+          >
+            <ExternalLink className="h-4 w-4 text-slate-700" aria-hidden="true" />
+            Preview Customer Pass
+          </button>
+          {role === 'admin' && snapshot.status !== 'closed' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMenuSheetOpen(false);
+                setConfirmEndOpen(true);
+              }}
+              className="touch-press flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-800"
+            >
+              <Power className="h-4 w-4 text-red-700" aria-hidden="true" />
+              End &amp; Wipe Session
+            </button>
+          )}
+        </div>
+      </BottomSheet>
+
+      {/* End Session Confirmation Bottom Sheet */}
+      <BottomSheet
+        open={confirmEndOpen}
+        onClose={() => setConfirmEndOpen(false)}
+        title="End session & wipe all tickets?"
+        subtitle="Permanent privacy wipe for this session."
+      >
+        <p className="text-sm leading-relaxed text-slate-600">
+          All serial numbers and customer verification details will be permanently deleted right
+          away, and connected phones will show that this session has ended. You&apos;ll see a daily
+          summary card right after.
+        </p>
+        <div className="mt-6 flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={() => setConfirmEndOpen(false)}
+            className="touch-press min-h-[48px] rounded-2xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleEndSession}
+            disabled={busyAction === 'end-session'}
+            className="touch-press min-h-[48px] rounded-2xl bg-red-700 px-5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-60"
+          >
+            {busyAction === 'end-session' ? 'Ending…' : 'End & Wipe Session'}
+          </button>
+        </div>
+      </BottomSheet>
 
       {showPoster && (
         <PrintablePoster
@@ -1182,6 +1581,8 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
           onClose={() => setShowPoster(false)}
         />
       )}
+
+      <BottomTabBar activeTab="host" onNavigate={onNavigate} />
     </div>
   );
 }
