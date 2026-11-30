@@ -1,0 +1,463 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // =========================================================================
+    // PILLAR 1: GLOBAL DEFAULT-DENY SAFETY NET
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PHASE 3: GLOBAL PRIMITIVES & HARDENED HELPERS
+    // =========================================================================
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStationId(id) {
+      return id is string
+        && id.size() >= 3
+        && id.size() <= 64
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string
+        && code.size() == 4
+        && code.matches('^[0-9]{4}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'sanjitmdev@gmail.com';
+    }
+
+    function isValidCategory(cat) {
+      return cat is string
+        && cat in ['Clinic', 'Service Counter', 'Store', 'Salon', 'Office'];
+    }
+
+    function isValidStationStatus(status) {
+      return status is string
+        && status in ['active', 'paused', 'closed'];
+    }
+
+    function isValidTicketStatus(status) {
+      return status is string
+        && status in ['waiting', 'serving', 'completed', 'skipped', 'left'];
+    }
+
+    function isValidAnnouncement(ann) {
+      return ann == null
+        || (ann is map
+            && ann.keys().hasAll(['text', 'updatedAt'])
+            && ann.keys().hasOnly(['text', 'updatedAt'])
+            && ann.text is string
+            && ann.text.size() >= 1
+            && ann.text.size() <= 160
+            && ann.updatedAt is number);
+    }
+
+    function isValidStats(stats) {
+      return stats is map
+        && stats.keys().hasAll(['totalJoined', 'totalServed', 'totalSkipped', 'totalLeft'])
+        && stats.keys().hasOnly(['totalJoined', 'totalServed', 'totalSkipped', 'totalLeft'])
+        && stats.totalJoined is number && stats.totalJoined >= 0
+        && stats.totalServed is number && stats.totalServed >= 0
+        && stats.totalSkipped is number && stats.totalSkipped >= 0
+        && stats.totalLeft is number && stats.totalLeft >= 0;
+    }
+
+    function isValidSummary(summary) {
+      return summary == null
+        || (summary is map
+            && summary.keys().hasAll([
+              'stationId', 'stationName', 'sessionDurationMinutes',
+              'totalServed', 'totalSkipped', 'totalLeft',
+              'avgServeSeconds', 'peakHourLabel', 'endedAt', 'reusable'
+            ])
+            && summary.keys().hasOnly([
+              'stationId', 'stationName', 'sessionDurationMinutes',
+              'totalServed', 'totalSkipped', 'totalLeft',
+              'avgServeSeconds', 'peakHourLabel', 'endedAt', 'reusable'
+            ])
+            && isValidStationId(summary.stationId)
+            && summary.stationName is string && summary.stationName.size() >= 1 && summary.stationName.size() <= 80
+            && summary.sessionDurationMinutes is number && summary.sessionDurationMinutes >= 0
+            && summary.totalServed is number && summary.totalServed >= 0
+            && summary.totalSkipped is number && summary.totalSkipped >= 0
+            && summary.totalLeft is number && summary.totalLeft >= 0
+            && summary.avgServeSeconds is number && summary.avgServeSeconds >= 0
+            && summary.peakHourLabel is string && summary.peakHourLabel.size() <= 32
+            && summary.endedAt is number
+            && summary.reusable is bool);
+    }
+
+    function isValidVerificationBadge(badge) {
+      return badge == null
+        || (badge is map
+            && badge.keys().hasAll(['colorName', 'colorHex', 'symbolName', 'code'])
+            && badge.keys().hasOnly(['colorName', 'colorHex', 'symbolName', 'code'])
+            && badge.colorName is string && badge.colorName in ['Emerald', 'Cobalt', 'Amber', 'Teal', 'Indigo', 'Rose']
+            && badge.colorHex is string && badge.colorHex.size() == 7
+            && badge.symbolName is string && badge.symbolName in ['Compass', 'Shield', 'Sun', 'Anchor', 'Spark', 'Diamond']
+            && badge.code is string && badge.code.size() >= 2 && badge.code.size() <= 16);
+    }
+
+    function isValidStation(data) {
+      return data.keys().hasAll([
+          'id', 'joinCode', 'name', 'category', 'promptLabel',
+          'reusable', 'hasPin', 'status', 'counters', 'announcement',
+          'lastIssuedNumber', 'waitingCount', 'avgServeSeconds', 'serveSamples',
+          'sessionStartedAt', 'lastActivityAt', 'rotatingQrEnabled',
+          'currentQrToken', 'qrTokenExpiresAt', 'stats', 'lastSummary',
+          'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'joinCode', 'name', 'category', 'promptLabel',
+          'reusable', 'hasPin', 'status', 'counters', 'announcement',
+          'lastIssuedNumber', 'waitingCount', 'avgServeSeconds', 'serveSamples',
+          'sessionStartedAt', 'lastActivityAt', 'rotatingQrEnabled',
+          'currentQrToken', 'qrTokenExpiresAt', 'stats', 'lastSummary',
+          'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidStationId(data.id)
+        && isValidJoinCode(data.joinCode)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isValidCategory(data.category)
+        && data.promptLabel is string && data.promptLabel.size() >= 1 && data.promptLabel.size() <= 80
+        && data.reusable is bool
+        && data.hasPin is bool
+        && isValidStationStatus(data.status)
+        && data.counters is list
+        && data.counters.size() >= 1 && data.counters.size() <= 20
+        && data.counters[0] is string && data.counters[0].size() >= 1 && data.counters[0].size() <= 40
+        && isValidAnnouncement(data.announcement)
+        && data.lastIssuedNumber is number && data.lastIssuedNumber >= 0
+        && data.waitingCount is number && data.waitingCount >= 0
+        && data.avgServeSeconds is number && data.avgServeSeconds >= 30 && data.avgServeSeconds <= 7200
+        && data.serveSamples is list && data.serveSamples.size() <= 30
+        && (data.serveSamples.size() == 0 || data.serveSamples[0] is number)
+        && data.sessionStartedAt is number
+        && data.lastActivityAt is number
+        && data.rotatingQrEnabled is bool
+        && (data.currentQrToken == null || (data.currentQrToken is string && data.currentQrToken.size() <= 64))
+        && (data.qrTokenExpiresAt == null || data.qrTokenExpiresAt is number)
+        && isValidStats(data.stats)
+        && isValidSummary(data.lastSummary)
+        && (data.ownerUid == null || (isVerifiedUser() && data.ownerUid == request.auth.uid))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJoinCodeDoc(data) {
+      return data.keys().hasAll([
+          'joinCode', 'stationId', 'name', 'category',
+          'status', 'waitingCount', 'reusable', 'hasPin', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'joinCode', 'stationId', 'name', 'category',
+          'status', 'waitingCount', 'reusable', 'hasPin', 'updatedAt'
+        ])
+        && isValidJoinCode(data.joinCode)
+        && isValidStationId(data.stationId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && isValidCategory(data.category)
+        && isValidStationStatus(data.status)
+        && data.waitingCount is number && data.waitingCount >= 0
+        && data.reusable is bool
+        && data.hasPin is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll([
+          'id', 'stationId', 'number', 'status', 'priority',
+          'isWalkIn', 'counter', 'sortOrder', 'joinedAt',
+          'calledAt', 'completedAt', 'verification', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'stationId', 'number', 'status', 'priority',
+          'isWalkIn', 'counter', 'sortOrder', 'joinedAt',
+          'calledAt', 'completedAt', 'verification', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() >= 4 && data.id.size() <= 64
+        && isValidStationId(data.stationId)
+        && data.number is number && data.number >= 1
+        && isValidTicketStatus(data.status)
+        && data.priority is bool
+        && data.isWalkIn is bool
+        && (data.counter == null || (data.counter is string && data.counter.size() >= 1 && data.counter.size() <= 40))
+        && data.sortOrder is number
+        && data.joinedAt is number
+        && (data.calledAt == null || data.calledAt is number)
+        && (data.completedAt == null || data.completedAt is number)
+        && isValidVerificationBadge(data.verification)
+        && (data.ownerUid == null || (isVerifiedUser() && data.ownerUid == request.auth.uid))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicketNote(data) {
+      return data.keys().hasAll(['ticketId', 'stationId', 'info', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ticketId', 'stationId', 'info', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.ticketId) && data.ticketId.size() >= 4 && data.ticketId.size() <= 64
+        && isValidStationId(data.stationId)
+        && data.info is string && data.info.size() <= 140
+        && (data.ownerUid == null || (isVerifiedUser() && data.ownerUid == request.auth.uid))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStationAccess(data) {
+      return data.keys().hasAll(['stationId', 'kind', 'role', 'adminToken', 'staffToken', 'createdAt'])
+        && data.keys().hasOnly(['stationId', 'kind', 'role', 'adminToken', 'staffToken', 'createdAt'])
+        && isValidStationId(data.stationId)
+        && data.kind is string && data.kind in ['admin_token', 'staff_token', 'pin_lock']
+        && data.role is string && data.role in ['admin', 'staff']
+        && (data.adminToken == null || (data.adminToken is string && data.adminToken.size() <= 128))
+        && (data.staffToken == null || (data.staffToken is string && data.staffToken.size() <= 128))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'stationIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'stationIds', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.email is string && data.email.size() <= 160
+        && data.stationIds is list && data.stationIds.size() <= 20
+        && (data.stationIds.size() == 0 || (data.stationIds[0] is string && isValidStationId(data.stationIds[0])))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function canManageStationDoc(stationData) {
+      return isAdmin()
+        || stationData.ownerUid == null
+        || (isVerifiedUser() && stationData.ownerUid == request.auth.uid);
+    }
+
+    // =========================================================================
+    // CONNECTIVITY HEALTH CHECK
+    // =========================================================================
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION: /joinCodes/{joinCode} (O(1) Code Lookup — No Enumeration)
+    // =========================================================================
+    match /joinCodes/{joinCode} {
+      allow get: if isValidJoinCode(joinCode);
+      allow list: if false;
+
+      allow create: if isValidJoinCode(joinCode)
+        && isValidJoinCodeDoc(incoming())
+        && incoming().joinCode == joinCode
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/stations/$(incoming().stationId));
+
+      allow update: if isValidJoinCode(joinCode)
+        && isValidJoinCodeDoc(incoming())
+        && incoming().joinCode == existing().joinCode
+        && incoming().stationId == existing().stationId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'waitingCount', 'updatedAt']);
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION: /stations/{stationId} (Public Live Station State — Zero PII)
+    // =========================================================================
+    match /stations/{stationId} {
+      allow get: if isValidStationId(stationId);
+      allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidStationId(stationId)
+        && isValidStation(incoming())
+        && incoming().id == stationId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastIssuedNumber >= 0
+        && (incoming().ownerUid == null || (isVerifiedUser() && incoming().ownerUid == request.auth.uid));
+
+      allow update: if isValidStationId(stationId)
+        && isValidStation(incoming())
+        && incoming().id == existing().id
+        && incoming().joinCode == existing().joinCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Customer joins / leaves / steps back (updates queue counters only)
+          (existing().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastIssuedNumber', 'waitingCount', 'stats', 'lastActivityAt', 'updatedAt'
+            ]))
+          ||
+          // Action 2: Host manages queue advancement, broadcast, QR rotation, settings, or session lifecycle
+          (canManageStationDoc(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'counters', 'announcement', 'lastIssuedNumber',
+              'waitingCount', 'avgServeSeconds', 'serveSamples',
+              'sessionStartedAt', 'lastActivityAt', 'rotatingQrEnabled',
+              'currentQrToken', 'qrTokenExpiresAt', 'stats', 'lastSummary', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isAdmin();
+
+      // =======================================================================
+      // SUBCOLLECTION: /stations/{stationId}/tickets/{ticketId} (Zero PII)
+      // =======================================================================
+      match /tickets/{ticketId} {
+        allow get: if isValidStationId(stationId) && isValidId(ticketId);
+        allow list: if isValidStationId(stationId) && resource.data.stationId == stationId;
+
+        allow create: if isValidStationId(stationId)
+          && isValidId(ticketId)
+          && isValidTicket(incoming())
+          && incoming().id == ticketId
+          && incoming().stationId == stationId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/stations/$(stationId))
+          && getAfter(/databases/$(database)/documents/stations/$(stationId)).data.status == 'active';
+
+        allow update: if isValidStationId(stationId)
+          && isValidId(ticketId)
+          && isValidTicket(incoming())
+          && incoming().id == existing().id
+          && incoming().stationId == existing().stationId
+          && incoming().number == existing().number
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().isWalkIn == existing().isWalkIn
+          && incoming().createdAt == existing().createdAt
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          // Terminal state lock: completed / skipped / left tickets cannot be resurrected
+          && (isAdmin() || existing().status in ['waiting', 'serving'])
+          && (
+            // Action 1: Customer step-back or leave
+            (existing().status == 'waiting'
+              && incoming().status in ['waiting', 'left']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'sortOrder', 'completedAt', 'updatedAt']))
+            ||
+            // Action 2: Host calls, completes, skips, or pushes back a ticket
+            (exists(/databases/$(database)/documents/stations/$(stationId))
+              && canManageStationDoc(get(/databases/$(database)/documents/stations/$(stationId)).data)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'counter', 'sortOrder', 'calledAt', 'completedAt', 'verification', 'updatedAt'
+              ]))
+          );
+
+        allow delete: if isValidStationId(stationId)
+          && isValidId(ticketId)
+          && exists(/databases/$(database)/documents/stations/$(stationId))
+          && canManageStationDoc(get(/databases/$(database)/documents/stations/$(stationId)).data);
+      }
+
+      // =======================================================================
+      // SUBCOLLECTION: /stations/{stationId}/ticketNotes/{ticketId} (Split PII)
+      // =======================================================================
+      match /ticketNotes/{ticketId} {
+        allow get: if isValidStationId(stationId) && isValidId(ticketId);
+        allow list: if isValidStationId(stationId) && resource.data.stationId == stationId;
+
+        allow create: if isValidStationId(stationId)
+          && isValidId(ticketId)
+          && isValidTicketNote(incoming())
+          && incoming().ticketId == ticketId
+          && incoming().stationId == stationId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/stations/$(stationId))
+          && existsAfter(/databases/$(database)/documents/stations/$(stationId)/tickets/$(ticketId));
+
+        allow update: if isValidStationId(stationId)
+          && isValidId(ticketId)
+          && isValidTicketNote(incoming())
+          && incoming().ticketId == existing().ticketId
+          && incoming().stationId == existing().stationId
+          && incoming().createdAt == existing().createdAt
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['info', 'updatedAt']);
+
+        allow delete: if isValidStationId(stationId)
+          && isValidId(ticketId)
+          && exists(/databases/$(database)/documents/stations/$(stationId))
+          && canManageStationDoc(get(/databases/$(database)/documents/stations/$(stationId)).data);
+      }
+
+      // =======================================================================
+      // SUBCOLLECTION: /stations/{stationId}/access/{accessKey} (Capability Vault)
+      // =======================================================================
+      match /access/{accessKey} {
+        allow get: if isValidStationId(stationId) && isValidId(accessKey);
+        allow list: if false;
+
+        allow create: if isValidStationId(stationId)
+          && isValidId(accessKey)
+          && isValidStationAccess(incoming())
+          && incoming().stationId == stationId
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/stations/$(stationId));
+
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION: /users/{userId} (Strict PII Isolation — Google Signed-In Hosts)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && (request.auth.uid == userId || isAdmin())
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'stationIds', 'updatedAt']);
+
+      allow delete: if isAdmin();
+    }
+  }
+}

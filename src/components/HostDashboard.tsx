@@ -589,7 +589,7 @@ export function HostDashboard({ stationId, onNavigate }: HostDashboardProps) {
             role="alert"
             className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800"
           >
-            <span>{actionError}</span>
+            <span className="min-w-0 break-words">{actionError}</span>
             <button
               type="button"
               onClick={() => setActionError(null)}

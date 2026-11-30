@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import type { StationSnapshot } from '../shared/types';
+import {
+  api,
+  buildStationSnapshot,
+  ensureDemoStation,
+  loadCustomerAuth,
+  type FirestoreStationDoc,
+  type FirestoreTicketDoc,
+} from './api';
+import { db, handleFirestoreError, OperationType } from './firebase';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'error';
 
@@ -11,114 +21,195 @@ interface UseStationSocketOptions {
   onSnapshot?: (snapshot: StationSnapshot) => void;
 }
 
+/**
+ * Globally scalable real-time station subscription backed by Firebase Firestore `onSnapshot`.
+ * Strictly enforces split-collection PII isolation:
+ *  - TV Display (`display`) NEVER subscribes to `ticketNotes`.
+ *  - Customer (`customer`) ONLY subscribes to their own `ticketNotes/{ticketId}`.
+ *  - Host (`host`) subscribes to `ticketNotes` for live desk verification.
+ */
 export function useStationSocket({
   stationId,
   role,
   token,
   enabled = true,
-  onSnapshot,
+  onSnapshot: onSnapshotCb,
 }: UseStationSocketOptions) {
   const [snapshot, setSnapshot] = useState<StationSnapshot | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const onSnapshotRef = useRef(onSnapshot);
-  onSnapshotRef.current = onSnapshot;
+  const onSnapshotRef = useRef(onSnapshotCb);
+  onSnapshotRef.current = onSnapshotCb;
 
   useEffect(() => {
     if (!stationId || !enabled) return;
 
     let cancelled = false;
-    let ws: WebSocket | null = null;
-    let reconnectTimer: number | null = null;
-    let pingTimer: number | null = null;
-    let attempts = 0;
+    let stationDoc: FirestoreStationDoc | null = null;
+    let ticketDocs: FirestoreTicketDoc[] = [];
+    let notesMap = new Map<string, string>();
+    const unsubs: Array<() => void> = [];
 
-    const connect = () => {
-      if (cancelled) return;
-      setConnectionStatus(attempts === 0 ? 'connecting' : 'reconnecting');
+    const emitSnapshot = () => {
+      if (cancelled || !stationDoc) return;
+      const viewerTicketId = role === 'customer' ? loadCustomerAuth(stationId)?.ticketId ?? null : null;
+      const next = buildStationSnapshot(stationDoc, ticketDocs, notesMap, role, viewerTicketId);
+      setSnapshot(next);
+      setConnectionStatus('connected');
+      setErrorMessage(null);
+      onSnapshotRef.current?.(next);
+    };
 
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const params = new URLSearchParams({
-        stationId,
-        role,
-      });
-      if (token) params.set('token', token);
-      const wsUrl = `${proto}//${window.location.host}/ws?${params.toString()}`;
+    const startListeners = async () => {
+      setConnectionStatus('connecting');
+      setErrorMessage(null);
 
-      try {
-        ws = new WebSocket(wsUrl);
-      } catch {
-        scheduleReconnect();
-        return;
-      }
-
-      ws.onopen = () => {
-        if (cancelled) return;
-        attempts = 0;
-        setConnectionStatus('connected');
-        setErrorMessage(null);
-        if (pingTimer) window.clearInterval(pingTimer);
-        pingTimer = window.setInterval(() => {
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'ping' }));
-          }
-        }, 25_000);
-      };
-
-      ws.onmessage = (event) => {
-        if (cancelled) return;
+      if (stationId === 'city-care') {
         try {
-          const msg = JSON.parse(String(event.data));
-          if (msg.type === 'station:state' && msg.payload) {
-            const nextSnap = msg.payload as StationSnapshot;
-            setSnapshot(nextSnap);
-            onSnapshotRef.current?.(nextSnap);
-          } else if (msg.type === 'station:error') {
-            setErrorMessage(msg.payload?.error || 'Queue session not found.');
-            setConnectionStatus('error');
-          }
+          await ensureDemoStation();
         } catch {
-          // Ignore invalid JSON frames
+          // Handled by listener below
         }
-      };
-
-      ws.onclose = () => {
-        if (cancelled) return;
-        if (pingTimer) {
-          window.clearInterval(pingTimer);
-          pingTimer = null;
-        }
-        scheduleReconnect();
-      };
-
-      ws.onerror = () => {
-        // onclose will handle reconnect
-      };
-    };
-
-    const scheduleReconnect = () => {
+      }
       if (cancelled) return;
-      attempts += 1;
-      setConnectionStatus('reconnecting');
-      const delay = Math.min(8000, 750 * Math.pow(1.6, Math.min(attempts, 6)));
-      reconnectTimer = window.setTimeout(connect, delay);
+
+      // 1. Live Station Document Listener
+      const stationPath = `stations/${stationId}`;
+      const unsubStation = onSnapshot(
+        doc(db, 'stations', stationId),
+        (docSnap) => {
+          if (cancelled) return;
+          if (!docSnap.exists()) {
+            setErrorMessage('Queue session not found or has expired.');
+            setConnectionStatus('error');
+            return;
+          }
+          stationDoc = docSnap.data() as FirestoreStationDoc;
+          emitSnapshot();
+        },
+        (error) => {
+          if (cancelled) return;
+          setConnectionStatus('error');
+          setErrorMessage('Unable to sync with live queue.');
+          try {
+            handleFirestoreError(error, OperationType.GET, stationPath);
+          } catch {
+            // Logged by handleFirestoreError
+          }
+        }
+      );
+      unsubs.push(unsubStation);
+
+      // 2. Live Public Tickets Listener (Zero PII)
+      const ticketsPath = `stations/${stationId}/tickets`;
+      const ticketsQuery = query(
+        collection(db, 'stations', stationId, 'tickets'),
+        where('stationId', '==', stationId)
+      );
+      const unsubTickets = onSnapshot(
+        ticketsQuery,
+        (querySnap) => {
+          if (cancelled) return;
+          ticketDocs = querySnap.docs.map((d) => d.data() as FirestoreTicketDoc);
+          emitSnapshot();
+        },
+        (error) => {
+          if (cancelled) return;
+          try {
+            handleFirestoreError(error, OperationType.LIST, ticketsPath);
+          } catch {
+            // Logged by handleFirestoreError
+          }
+        }
+      );
+      unsubs.push(unsubTickets);
+
+      // 3. Role-Scoped Verification Notes Listener (TV Display NEVER attaches this!)
+      if (role === 'host') {
+        const notesPath = `stations/${stationId}/ticketNotes`;
+        const notesQuery = query(
+          collection(db, 'stations', stationId, 'ticketNotes'),
+          where('stationId', '==', stationId)
+        );
+        const unsubNotes = onSnapshot(
+          notesQuery,
+          (querySnap) => {
+            if (cancelled) return;
+            const nextMap = new Map<string, string>();
+            for (const d of querySnap.docs) {
+              const info = d.data().info;
+              if (typeof info === 'string') nextMap.set(d.id, info);
+            }
+            notesMap = nextMap;
+            emitSnapshot();
+          },
+          (error) => {
+            if (cancelled) return;
+            try {
+              handleFirestoreError(error, OperationType.LIST, notesPath);
+            } catch {
+              // Logged by handleFirestoreError
+            }
+          }
+        );
+        unsubs.push(unsubNotes);
+      } else if (role === 'customer') {
+        const myTicketId = loadCustomerAuth(stationId)?.ticketId ?? null;
+        if (myTicketId) {
+          const notePath = `stations/${stationId}/ticketNotes/${myTicketId}`;
+          const unsubOwnNote = onSnapshot(
+            doc(db, 'stations', stationId, 'ticketNotes', myTicketId),
+            (docSnap) => {
+              if (cancelled) return;
+              const nextMap = new Map<string, string>();
+              if (docSnap.exists()) {
+                nextMap.set(myTicketId, String(docSnap.data().info ?? ''));
+              }
+              notesMap = nextMap;
+              emitSnapshot();
+            },
+            (error) => {
+              if (cancelled) return;
+              try {
+                handleFirestoreError(error, OperationType.GET, notePath);
+              } catch {
+                // Logged by handleFirestoreError
+              }
+            }
+          );
+          unsubs.push(unsubOwnNote);
+        }
+      }
     };
 
-    connect();
+    void startListeners();
 
     return () => {
       cancelled = true;
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      if (pingTimer) window.clearInterval(pingTimer);
-      if (ws) {
+      for (const unsub of unsubs) {
         try {
-          ws.close();
+          unsub();
         } catch {
-          // Ignore
+          // Ignore unsubscribe errors
         }
       }
     };
   }, [stationId, role, token, enabled]);
+
+  // Automatic 60-second QR rotation when host has rotating QR active
+  useEffect(() => {
+    if (role !== 'host' || !stationId || !snapshot?.rotatingQrEnabled || snapshot.status !== 'active') {
+      return;
+    }
+    const msUntilExpiry = Math.max(
+      2_000,
+      (snapshot.qrTokenExpiresAt ?? Date.now() + 60_000) - Date.now()
+    );
+    const timer = window.setTimeout(() => {
+      void api.rotateQrToken(stationId);
+    }, msUntilExpiry);
+    return () => window.clearTimeout(timer);
+  }, [role, stationId, snapshot?.rotatingQrEnabled, snapshot?.qrTokenExpiresAt, snapshot?.status]);
 
   return {
     snapshot,

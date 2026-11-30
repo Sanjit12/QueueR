@@ -1,0 +1,406 @@
+{
+  "entities": {
+    "Station": {
+      "title": "Station",
+      "description": "Public real-time queue station state with counters, status, broadcast announcement, and aggregate metrics (no raw secrets or customer PII).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique station slug identifier matching the document ID."
+        },
+        "joinCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$",
+          "description": "4-digit numeric fallback join code for visitors."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the service station."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Clinic", "Service Counter", "Store", "Salon", "Office"],
+          "description": "Category preset of the service station."
+        },
+        "promptLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Prompt shown to customers for their desk verification note."
+        },
+        "reusable": {
+          "type": "boolean",
+          "description": "Whether the station QR can be reopened fresh at #1 after ending a session."
+        },
+        "hasPin": {
+          "type": "boolean",
+          "description": "Indicates whether a PIN recovery lock is configured."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "closed"],
+          "description": "Current operational status of the station."
+        },
+        "counters": {
+          "type": "array",
+          "description": "Bounded list (1-20) of active desk/room counter names."
+        },
+        "announcement": {
+          "type": "object",
+          "description": "Optional active waiting-room broadcast message."
+        },
+        "lastIssuedNumber": {
+          "type": "number",
+          "description": "Monotonically increasing ticket serial counter for the current session."
+        },
+        "waitingCount": {
+          "type": "number",
+          "description": "Current number of tickets in waiting status."
+        },
+        "avgServeSeconds": {
+          "type": "number",
+          "description": "Rolling average service duration in seconds (30-7200)."
+        },
+        "serveSamples": {
+          "type": "array",
+          "description": "Bounded rolling window (<= 30) of recent serve duration samples in seconds."
+        },
+        "sessionStartedAt": {
+          "type": "number",
+          "description": "Epoch ms when the current queue session opened."
+        },
+        "lastActivityAt": {
+          "type": "number",
+          "description": "Epoch ms of the most recent queue event."
+        },
+        "rotatingQrEnabled": {
+          "type": "boolean",
+          "description": "Whether the station requires a rotating 60-second QR scan token."
+        },
+        "currentQrToken": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Current rotating QR token when enabled."
+        },
+        "qrTokenExpiresAt": {
+          "type": "number",
+          "description": "Epoch ms when currentQrToken rotates."
+        },
+        "stats": {
+          "type": "object",
+          "description": "Aggregate session counters (totalJoined, totalServed, totalSkipped, totalLeft)."
+        },
+        "lastSummary": {
+          "type": "object",
+          "description": "Aggregate end-of-day summary saved after wiping tickets (zero PII)."
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional Google Auth UID when created or claimed by a signed-in host."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp when the station was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest station mutation."
+        }
+      },
+      "required": [
+        "id",
+        "joinCode",
+        "name",
+        "category",
+        "promptLabel",
+        "reusable",
+        "hasPin",
+        "status",
+        "counters",
+        "lastIssuedNumber",
+        "waitingCount",
+        "avgServeSeconds",
+        "serveSamples",
+        "sessionStartedAt",
+        "lastActivityAt",
+        "rotatingQrEnabled",
+        "stats",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JoinCodeLookup": {
+      "title": "JoinCodeLookup",
+      "description": "Direct O(1) lookup document keyed by 4-digit join code so visitors never enumerate stations.",
+      "type": "object",
+      "properties": {
+        "joinCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[0-9]{4}$"
+        },
+        "stationId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Clinic", "Service Counter", "Store", "Salon", "Office"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused", "closed"]
+        },
+        "waitingCount": {
+          "type": "number"
+        },
+        "reusable": {
+          "type": "boolean"
+        },
+        "hasPin": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "joinCode",
+        "stationId",
+        "name",
+        "category",
+        "status",
+        "waitingCount",
+        "reusable",
+        "hasPin",
+        "updatedAt"
+      ]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Public queue ticket document containing serial number, queue order, status, counter assignment, and anti-fake verification badge (zero customer PII).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stationId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "number": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "serving", "completed", "skipped", "left"]
+        },
+        "priority": {
+          "type": "boolean"
+        },
+        "isWalkIn": {
+          "type": "boolean"
+        },
+        "counter": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "joinedAt": {
+          "type": "number"
+        },
+        "calledAt": {
+          "type": "number"
+        },
+        "completedAt": {
+          "type": "number"
+        },
+        "verification": {
+          "type": "object"
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "stationId",
+        "number",
+        "status",
+        "priority",
+        "isWalkIn",
+        "sortOrder",
+        "joinedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TicketNote": {
+      "title": "TicketNote",
+      "description": "Split-collection verification note for a ticket (isolated from TV display reads and permanently deleted when the session ends).",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stationId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "info": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ticketId", "stationId", "info", "createdAt", "updatedAt"]
+    },
+    "StationAccess": {
+      "title": "StationAccess",
+      "description": "Non-listable capability vault document keyed by high-entropy admin/staff token or salted SHA-256 PIN digest for zero-login host recovery.",
+      "type": "object",
+      "properties": {
+        "stationId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["admin_token", "staff_token", "pin_lock"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "staff"]
+        },
+        "adminToken": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "staffToken": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["stationId", "kind", "role", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private Google-authenticated host profile storing synced station IDs across devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "stationIds": {
+          "type": "array",
+          "description": "Bounded list (<= 20) of host station IDs synced across devices."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "stationIds", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/stations/{stationId}": {
+      "schema": { "$ref": "#/entities/Station" },
+      "description": "Live public state for each QueueR station (no PII or raw tokens)."
+    },
+    "/joinCodes/{joinCode}": {
+      "schema": { "$ref": "#/entities/JoinCodeLookup" },
+      "description": "O(1) join-code index mapping 4-digit codes to station IDs without list enumeration."
+    },
+    "/stations/{stationId}/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Active queue tickets for a station without customer PII (safe for waiting room TV displays)."
+    },
+    "/stations/{stationId}/ticketNotes/{ticketId}": {
+      "schema": { "$ref": "#/entities/TicketNote" },
+      "description": "Isolated customer verification details wiped on session end."
+    },
+    "/stations/{stationId}/access/{accessKey}": {
+      "schema": { "$ref": "#/entities/StationAccess" },
+      "description": "Un-listable capability token and salted PIN hash recovery documents."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private Google-signed-in host profile isolated to the owning user."
+    }
+  }
+}
