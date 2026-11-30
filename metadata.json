@@ -1,0 +1,6 @@
+{
+  "name": "QueueR",
+  "description": "Free, zero-login, real-time QR virtual queue management for clinics, service counters, and stores.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
